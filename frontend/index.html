@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Países</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 900px; margin: 30px auto; padding: 0 15px; }
+  h1 { margin-bottom: 5px; }
+  #estado { padding: 8px 12px; border-radius: 6px; margin: 10px 0; font-size: 14px; }
+  .ok { background: #d4edda; color: #155724; }
+  .mal { background: #f8d7da; color: #721c24; }
+  #aviso { display: none; padding: 10px 12px; border-radius: 6px; margin: 10px 0; }
+  table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+  th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+  th { background: #f0f0f0; }
+  form { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 15px; }
+  input { padding: 8px; }
+  button { padding: 8px 14px; cursor: pointer; }
+  .acciones button { margin-right: 4px; }
+</style>
+</head>
+<body>
+<h1>Países</h1>
+<div id="estado">Comprobando API...</div>
+<div id="aviso"></div>
+
+<form id="formulario">
+  <input type="hidden" id="id">
+  <input id="nombre" placeholder="Nombre">
+  <input id="capital" placeholder="Capital">
+  <input id="continente" placeholder="Continente">
+  <input id="poblacion" type="number" placeholder="Población">
+  <button type="submit" id="btnGuardar">Guardar</button>
+  <button type="button" id="btnCancelar">Cancelar</button>
+</form>
+
+<table>
+  <thead><tr><th>ID</th><th>Nombre</th><th>Capital</th><th>Continente</th><th>Población</th><th>Acciones</th></tr></thead>
+  <tbody id="tabla"></tbody>
+</table>
+
+<script>
+const API = 'http://localhost:3000/api';
+const $ = (id) => document.getElementById(id);
+
+function aviso(texto, clase) {
+  const a = $('aviso');
+  a.textContent = texto;
+  a.className = clase;
+  a.style.display = 'block';
+}
+function limpiarAviso() { $('aviso').style.display = 'none'; }
+
+// Llamada a la API con manejo de errores 400 / 404 / 503 / sin conexión
+async function llamar(ruta, opciones) {
+  let resp;
+  try {
+    resp = await fetch(API + ruta, opciones);
+  } catch {
+    aviso('No se pudo conectar con la API. Verifica que el backend esté encendido.', 'mal');
+    throw new Error('red');
+  }
+  if (resp.status === 204) return null;
+  const datos = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    if (resp.status === 400) aviso('Datos inválidos: ' + (datos.detalle || []).join(' | '), 'mal');
+    else if (resp.status === 404) aviso('No encontrado: ' + datos.error, 'mal');
+    else if (resp.status === 503) aviso('Servicio no disponible: la base de datos no responde. Intenta más tarde.', 'mal');
+    else aviso('Error inesperado (' + resp.status + ')', 'mal');
+    throw new Error('http ' + resp.status);
+  }
+  return datos;
+}
+
+async function estadoAPI() {
+  try {
+    const r = await fetch(API + '/salud');
+    const d = await r.json();
+    $('estado').textContent = r.ok ? 'API y base de datos: OK' : 'API activa, pero MySQL sin conexión';
+    $('estado').className = r.ok ? 'ok' : 'mal';
+  } catch {
+    $('estado').textContent = 'API sin conexión';
+    $('estado').className = 'mal';
+  }
+}
+
+async function cargar() {
+  await estadoAPI();
+  try {
+    const paises = await llamar('/pais');
+    limpiarAviso();
+    $('tabla').innerHTML = paises.map((p) => `
+      <tr>
+        <td>${p.id}</td><td>${p.nombre}</td><td>${p.capital}</td>
+        <td>${p.continente}</td><td>${p.poblacion.toLocaleString('es')}</td>
+        <td class="acciones">
+          <button onclick="editar(${p.id})">Editar</button>
+          <button onclick="eliminar(${p.id})">Eliminar</button>
+        </td>
+      </tr>`).join('');
+  } catch { $('tabla').innerHTML = ''; }
+}
+
+$('formulario').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const cuerpo = {
+    nombre: $('nombre').value.trim(),
+    capital: $('capital').value.trim(),
+    continente: $('continente').value.trim(),
+    poblacion: $('poblacion').value === '' ? undefined : Number($('poblacion').value),
+  };
+  const id = $('id').value;
+  try {
+    await llamar(id ? '/pais/' + id : '/pais', {
+      method: id ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cuerpo),
+    });
+    cancelar();
+    aviso(id ? 'País actualizado' : 'País creado', 'ok');
+    cargar();
+  } catch {}
+});
+
+async function editar(id) {
+  try {
+    const p = await llamar('/pais/' + id);
+    $('id').value = p.id; $('nombre').value = p.nombre; $('capital').value = p.capital;
+    $('continente').value = p.continente; $('poblacion').value = p.poblacion;
+    $('btnGuardar').textContent = 'Actualizar';
+    limpiarAviso();
+  } catch {}
+}
+
+async function eliminar(id) {
+  if (!confirm('¿Eliminar el país ' + id + '?')) return;
+  try { await llamar('/pais/' + id, { method: 'DELETE' }); aviso('País eliminado', 'ok'); cargar(); } catch {}
+}
+
+function cancelar() {
+  $('formulario').reset(); $('id').value = '';
+  $('btnGuardar').textContent = 'Guardar';
+}
+$('btnCancelar').addEventListener('click', () => { cancelar(); limpiarAviso(); });
+
+cargar();
+</script>
+</body>
+</html>
