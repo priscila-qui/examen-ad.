@@ -4,7 +4,6 @@ protocol=udp
 bind=0.0.0.0:5060
 external_signaling_address=${HOST_IP}
 external_media_address=${HOST_IP}
-local_net=172.16.0.0/12
 
 [1001]
 type=endpoint
